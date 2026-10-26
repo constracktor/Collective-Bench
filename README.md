@@ -246,16 +246,21 @@ sweep scripts no longer need any `LCI_ATTR_*` environment variables for this.
   `hpx.parcel.lci.ndevices` so a process keeps at most
   `hpx.parcel.lci.max_qps_per_process` (default 256; `0` disables the cap)
   connections. Explicit `LCI_ATTR_*` variables still take precedence.
-- **Startup time.** LCI exchanged the queue pair addresses through the PMIx
-  key-value store, which moves O(N^3) bytes in total: 31 s at 256 ranks,
-  254 s at 384 ranks, and not finishing at 512. HPX now builds LCI with its MPI
-  bootstrap backend (`HPX_WITH_LCI_BOOTSTRAP_MPI`, on by default with the MPI
-  parcelport; the cmake variable that selects it was misnamed before) and
-  patches LCI to use a real `MPI_Alltoall` for the exchange. Override with
-  `LCT_PMI_BACKEND=pmix` at runtime. The PMIx path additionally no longer
-  calls `PMIx_Commit` once per published key.
-- **Patch handling.** Both LCI changes are patch files under `hpx/cmake/patches`
-  that HPX's cmake applies to the fetched LCI sources.
+- **Startup time and skew.** LCI exchanged the queue pair addresses through the
+  PMIx key-value store with one key per (source, target) pair, which moves
+  O(N^3) bytes in total: 31 s at 256 ranks, 254 s at 384 ranks, and not
+  finishing at 512. Worse, LCI never synchronized after moving its queue pairs
+  to RTR/RTS, so a rank that finished early sent to peers that were still
+  bootstrapping and died with "transport retry counter exceeded" once the
+  skew exceeded the ~7 s retry timeout. A single patch to LCI fixes both: a
+  native PMIx alltoall (each rank publishes its whole row as one byte object,
+  so the servers hold N keys instead of N^2), a barrier after queue pair
+  setup, a single `PMIx_Commit` per barrier instead of one per key, and no
+  data collection for barriers that exchange nothing. With it, a 512-locality
+  run starts in seconds, and 768 and 1024 localities (overcommitted) work; no
+  MPI is needed for the LCI bootstrap.
+- **Patch handling.** The LCI change is `hpx/cmake/patches/lci-pmix-wireup.patch`,
+  which HPX's cmake applies to the fetched LCI sources.
 
 ## Output
 

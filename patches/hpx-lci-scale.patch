@@ -1,30 +1,5 @@
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 5784084a41..b1444895e6 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -1375,10 +1375,18 @@ if(HPX_WITH_NETWORKING)
-     CATEGORY "Build Targets"
-     ADVANCED
-   )
-+  # LCI's default PMIx bootstrap exchanges all queue pair addresses through the
-+  # PMIx key-value store, which moves O(N^3) bytes in total and takes many
-+  # minutes at ~400 localities. The MPI bootstrap backend uses a real
-+  # MPI_Alltoall instead, so enable it whenever MPI is available anyway.
-+  set(hpx_lci_bootstrap_mpi_default OFF)
-+  if(HPX_WITH_PARCELPORT_MPI)
-+    set(hpx_lci_bootstrap_mpi_default ON)
-+  endif()
-   hpx_option(
-     HPX_WITH_LCI_BOOTSTRAP_MPI BOOL
--    "Configure the autofetched LCI with mpi bootstrap support (default: OFF)"
--    OFF
-+    "Configure the autofetched LCI with mpi bootstrap support (default: ON if the MPI parcelport is enabled, OFF otherwise)"
-+    ${hpx_lci_bootstrap_mpi_default}
-     CATEGORY "Build Targets"
-     ADVANCED
-   )
 diff --git a/cmake/HPX_SetupLCI.cmake b/cmake/HPX_SetupLCI.cmake
-index 077b49e069..15297fa282 100644
+index 077b49e069..55d43d0d5b 100644
 --- a/cmake/HPX_SetupLCI.cmake
 +++ b/cmake/HPX_SetupLCI.cmake
 @@ -7,6 +7,52 @@
@@ -80,37 +55,20 @@ index 077b49e069..15297fa282 100644
  macro(hpx_setup_lci)
    if(NOT TARGET LCI::LCI)
  
-@@ -51,13 +97,22 @@ macro(hpx_setup_lci)
+@@ -51,6 +97,7 @@ macro(hpx_setup_lci)
        fetchcontent_getproperties(lci)
        if(NOT lci_POPULATED)
          fetchcontent_populate(lci)
--        if(NOT LCT_PMI_BACKEND_ENABLE_MPI AND HPX_WITH_LCI_BOOTSTRAP_MPI)
 +        hpx_apply_lci_patches(${lci_SOURCE_DIR})
-+        # (set unconditionally, not only on the first configure, so that
-+        # re-configuring an existing build tree picks up the settings too)
-+        if(HPX_WITH_LCI_BOOTSTRAP_MPI)
+         if(NOT LCT_PMI_BACKEND_ENABLE_MPI AND HPX_WITH_LCI_BOOTSTRAP_MPI)
            # Configure LCI with MPI bootstrap support
            set(LCT_PMI_BACKEND_ENABLE_MPI
-               ON
-               CACHE INTERNAL ""
-           )
--          # Set MPI as the first PMI backend to try
-+          # Set MPI as the first PMI backend to try. The option consumed by
-+          # LCI's LCT library is LCT_PMI_BACKEND_DEFAULT; LCI_PMI_BACKEND_DEFAULT
-+          # is kept for older LCI versions.
-+          set(LCT_PMI_BACKEND_DEFAULT
-+              "mpi;pmix;pmi2;pmi1;file;local"
-+              CACHE INTERNAL ""
-+          )
-           set(LCI_PMI_BACKEND_DEFAULT
-               "mpi;pmix;pmi2;pmi1;file;local"
-               CACHE INTERNAL ""
-diff --git a/cmake/patches/lci-mpi-alltoall-bootstrap.patch b/cmake/patches/lci-mpi-alltoall-bootstrap.patch
+diff --git a/cmake/patches/lci-pmix-wireup.patch b/cmake/patches/lci-pmix-wireup.patch
 new file mode 100644
-index 0000000000..baab049d4c
+index 0000000000..342c15453c
 --- /dev/null
-+++ b/cmake/patches/lci-mpi-alltoall-bootstrap.patch
-@@ -0,0 +1,115 @@
++++ b/cmake/patches/lci-pmix-wireup.patch
+@@ -0,0 +1,185 @@
 +diff --git a/lct/api/lct.h b/lct/api/lct.h
 +index 988aa333..54c272fc 100644
 +--- a/lct/api/lct.h
@@ -166,47 +124,101 @@ index 0000000000..baab049d4c
 + };
 + 
 + void local_setup_ops(struct ops_t* ops);
-+diff --git a/lct/pmi/pmi_wrapper_mpi.cpp b/lct/pmi/pmi_wrapper_mpi.cpp
-+index f56950cf..adf28064 100644
-+--- a/lct/pmi/pmi_wrapper_mpi.cpp
-++++ b/lct/pmi/pmi_wrapper_mpi.cpp
-+@@ -3,6 +3,7 @@
-+ #include <string.h>
-+ #include "pmi_wrapper.hpp"
-+ #include "pmii_archive.hpp"
-++#include <limits.h>
-+ #include <mpi.h>
++diff --git a/lct/pmi/pmi_wrapper_pmix.cpp b/lct/pmi/pmi_wrapper_pmix.cpp
++index 9bc15a78..d6565c15 100644
++--- a/lct/pmi/pmi_wrapper_pmix.cpp
+++++ b/lct/pmi/pmi_wrapper_pmix.cpp
++@@ -23,6 +23,8 @@ namespace pmix
 + 
-+ namespace lct
-+@@ -103,6 +104,19 @@ void barrier()
-+   archive::clear(&l_archive);
++ pmix_proc_t proc_me;
++ pmix_proc_t proc_wild;
+++// True if this process published something since the last barrier.
+++bool unsynced_puts = false;
++ 
++ int check_availability()
++ {
++@@ -63,7 +65,7 @@ void publish(char* key, char* value)
++   val.type = PMIX_STRING;
++   val.data.string = value;
++   PMIX_SAFECALL(PMIx_Put(PMIX_GLOBAL, key, &val));
++-  PMIX_SAFECALL(PMIx_Commit());
+++  unsynced_puts = true;
 + }
 + 
-++// A real collective: O(N^2) bytes in total, unlike the publish/barrier/getname
-++// emulation above, which makes every rank receive every other rank's entire
-++// key-value store (O(N^3) bytes in total for an alltoall of N entries per
-++// rank).
++ void getname(int rank, char* key, char* value)
++@@ -80,14 +82,63 @@ void getname(int rank, char* key, char* value)
++ 
++ void barrier()
++ {
+++  // PMIx_Commit() re-sends this process's *entire* local put-store on every
+++  // call (a documented upstream scalability defect, not fixed until
+++  // OpenPMIx's unreleased master branch -- see openpmix#4087 / #4157). The
+++  // old code called it once per publish() in bootstrap::alltoall's O(N)
+++  // per-rank loop, making the actual bytes shipped O(N^2) per bootstrap
+++  // round -- fine at 256 ranks, a many-minutes-plus hang at 480+. Committing
+++  // exactly once here, right before the fence, matches PMIx's own
+++  // recommended put/commit/fence/get pattern for scalable wireup.
+++  // A barrier with nothing new to exchange is a pure synchronization point;
+++  // skip the commit and do not ask the servers to collect data.
+++  if (unsynced_puts) {
+++    PMIX_SAFECALL(PMIx_Commit());
+++  }
+++
++   pmix_info_t* info;
++   PMIX_INFO_CREATE(info, 1);
++-  bool flag = true;
+++  bool flag = unsynced_puts;
+++  unsynced_puts = false;
++   PMIX_INFO_LOAD(info, PMIX_COLLECT_DATA, &flag, PMIX_BOOL);
++   PMIX_SAFECALL(PMIx_Fence(&proc_wild, 1, info, 1));
++   PMIX_INFO_FREE(info, 1);
++ }
++ 
+++// Native alltoall: every rank publishes its whole send row as a single byte
+++// object, so the PMIx servers hold N keys instead of the N^2 tiny ones that
+++// the publish/getname emulation creates (which takes ~15 minutes at 512 ranks).
 ++int alltoall(const void* sendbuf, void* recvbuf, size_t size)
 ++{
-++  if (size > static_cast<size_t>(INT_MAX))
-++    return 0;
-++  MPI_Alltoall(sendbuf, static_cast<int>(size), MPI_BYTE, recvbuf,
-++               static_cast<int>(size), MPI_BYTE, MPI_COMM_WORLD);
+++  static int round = 0;
+++  char key[64];
+++  snprintf(key, sizeof(key), "LCT_ALLTOALL_%d", round++);
+++  const int n = get_size();
+++
+++  pmix_value_t val;
+++  val.type = PMIX_BYTE_OBJECT;
+++  val.data.bo.bytes = const_cast<char*>(static_cast<const char*>(sendbuf));
+++  val.data.bo.size = size * n;
+++  PMIX_SAFECALL(PMIx_Put(PMIX_GLOBAL, key, &val));
+++  unsynced_puts = true;
+++  barrier();
+++
+++  const int me = get_rank_me();
+++  for (int i = 0; i < n; i++) {
+++    pmix_value_t* got = nullptr;
+++    proc_wild.rank = i;
+++    PMIX_SAFECALL(PMIx_Get(&proc_wild, key, nullptr, 0, &got));
+++    proc_wild.rank = PMIX_RANK_WILDCARD;
+++    LCT_Assert(LCT_log_ctx_default, got->data.bo.size == size * n,
+++               "Unexpected alltoall row size %zu from rank %d\n",
+++               got->data.bo.size, i);
+++    memcpy(static_cast<char*>(recvbuf) + i * size, got->data.bo.bytes + me * size,
+++           size);
+++    PMIX_VALUE_RELEASE(got);
+++  }
 ++  return 1;
 ++}
 ++
-+ void finalize()
-+ {
-+   if (to_finalize_mpi) {
-+@@ -130,6 +144,7 @@ void mpi_setup_ops(struct ops_t* ops)
-+   ops->getname = mpi::getname;
-+   ops->barrier = mpi::barrier;
-+   ops->finalize = mpi::finalize;
-++  ops->alltoall = mpi::alltoall;
++ void finalize() { PMIX_SAFECALL(PMIx_Finalize(nullptr, 0)); }
++ 
++ }  // namespace pmix
++@@ -102,6 +153,7 @@ void pmix_setup_ops(struct ops_t* ops)
++   ops->publish = pmix::publish;
++   ops->getname = pmix::getname;
++   ops->barrier = pmix::barrier;
+++  ops->alltoall = pmix::alltoall;
++   ops->finalize = pmix::finalize;
 + }
 + }  // namespace pmi
-+ }  // namespace lct
-+\ No newline at end of file
 +diff --git a/src/bootstrap/bootstrap.cpp b/src/bootstrap/bootstrap.cpp
 +index 35120c31..bcce7c32 100644
 +--- a/src/bootstrap/bootstrap.cpp
@@ -226,41 +238,22 @@ index 0000000000..baab049d4c
 +     LCI_Log(LOG_INFO, "bootstrap", "Bootstrap round %d with LCT PMI\n", round);
 +     // use LCT pmi wrapper
 +     for (int i = 0; i < rank_n; i++) {
-diff --git a/cmake/patches/lci-pmix-single-commit.patch b/cmake/patches/lci-pmix-single-commit.patch
-new file mode 100644
-index 0000000000..b68cfb20b4
---- /dev/null
-+++ b/cmake/patches/lci-pmix-single-commit.patch
-@@ -0,0 +1,29 @@
-+diff --git a/lct/pmi/pmi_wrapper_pmix.cpp b/lct/pmi/pmi_wrapper_pmix.cpp
-+index 9bc15a78..570f0ef8 100644
-+--- a/lct/pmi/pmi_wrapper_pmix.cpp
-++++ b/lct/pmi/pmi_wrapper_pmix.cpp
-+@@ -63,7 +63,6 @@ void publish(char* key, char* value)
-+   val.type = PMIX_STRING;
-+   val.data.string = value;
-+   PMIX_SAFECALL(PMIx_Put(PMIX_GLOBAL, key, &val));
-+-  PMIX_SAFECALL(PMIx_Commit());
++diff --git a/src/network/ibv/backend_ibv.cpp b/src/network/ibv/backend_ibv.cpp
++index 91302c6e..4bf2d86c 100644
++--- a/src/network/ibv/backend_ibv.cpp
+++++ b/src/network/ibv/backend_ibv.cpp
++@@ -561,6 +561,11 @@ ibv_endpoint_impl_t::ibv_endpoint_impl_t(device_t device_, attr_t attr_)
++     rc = ibv_modify_qp(ib_qps[i], &mod_attr, flags);
++     LCI_Assert(rc == 0, "Failed to modify QP to RTS\n");
++   }
+++  // Do not return before every peer has moved its QPs to RTR/RTS: a message
+++  // sent to a peer that is still bootstrapping is dropped, and when the skew
+++  // between ranks exceeds the QP retry timeout (~7 s) the sender fails with
+++  // "transport retry counter exceeded".
+++  LCT_pmi_barrier();
 + }
 + 
-+ void getname(int rank, char* key, char* value)
-+@@ -80,6 +79,16 @@ void getname(int rank, char* key, char* value)
-+ 
-+ void barrier()
-+ {
-++  // PMIx_Commit() re-sends this process's *entire* local put-store on every
-++  // call (a documented upstream scalability defect, not fixed until
-++  // OpenPMIx's unreleased master branch -- see openpmix#4087 / #4157). The
-++  // old code called it once per publish() in bootstrap::alltoall's O(N)
-++  // per-rank loop, making the actual bytes shipped O(N^2) per bootstrap
-++  // round -- fine at 256 ranks, a many-minutes-plus hang at 480+. Committing
-++  // exactly once here, right before the fence, matches PMIx's own
-++  // recommended put/commit/fence/get pattern for scalable wireup.
-++  PMIX_SAFECALL(PMIx_Commit());
-++
-+   pmix_info_t* info;
-+   PMIX_INFO_CREATE(info, 1);
-+   bool flag = true;
++ ibv_endpoint_impl_t::~ibv_endpoint_impl_t()
 diff --git a/libs/full/parcelport_lci/src/config.cpp b/libs/full/parcelport_lci/src/config.cpp
 index b3ca0cb458..46f1d475d1 100644
 --- a/libs/full/parcelport_lci/src/config.cpp
