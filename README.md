@@ -60,8 +60,8 @@ MPI benchmark: `./compile_mpi.sh`
 → produces `build/mpi/bin/benchmark_collectives_mpi`
 
 `compile_hpx.sh` only clones into `hpx/` and configures `build/hpx/` if those
-directories don't exist yet. To switch HPX versions (set `HPX_VERSION` in `compile_hpx.sh`), remove `hpx/`
-and `build/hpx/` before rerunning it.
+directories don't exist yet. To switch HPX versions (set `HPX_VERSION` in
+`compile_hpx.sh`), remove `hpx/` and `build/hpx/` before rerunning it.
 
 ## How to run
 
@@ -150,8 +150,8 @@ sbatch --nodes=4 --partition=medusa mpi_tests.sbatch --nodes=4
 ```
 
 The `--nodes=` flag must be passed both to `sbatch` (for resource allocation)
-and as a script argument (so the benchmark knows the topology). Both scripts'
-`#SBATCH --partition=buran` default; on medusa pass `--partition=medusa`. `run.sh`
+and as a script argument (so the benchmark knows the topology). Both scripts
+default to `#SBATCH --partition=buran`; on medusa pass `--partition=medusa`. `run.sh`
 handles both the `--nodes=` duplication and the partition selection
 automatically for the HPX jobs.
 
