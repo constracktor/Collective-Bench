@@ -15,6 +15,9 @@
 
 #include <mpi.h>
 
+// cxxopts.hpp uses uint8_t/intmax_t without including <cstdint> itself.
+#include <cstdint>
+
 #include <cxxopts.hpp>
 
 #include <algorithm>
