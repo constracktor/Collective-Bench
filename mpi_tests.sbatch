@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=32       # Default: 16 tasks per node
 #SBATCH --cpus-per-task=1           # 1 core per task (32 tasks/node fits medusa's 40 and buran's 48 cores/node; 2 fits neither)
 #SBATCH --time=04:00:00             # Time limit (hh:mm:ss); generous vs observed runtimes but short enough for backfill scheduling to actually use idle nodes
-#SBATCH --partition=workq         # Specify partition
+#SBATCH --partition=buran         # Specify partition
 #SBATCH --output=logs/output_%j.log      # Standard output log
 #SBATCH --error=logs/error_%j.log        # Error log file
 set -uo pipefail
@@ -13,11 +13,6 @@ case "$(hostname)" in
     rostam1*|medusa*|buran*)
         module load gcc/14.2.0
         module load openmpi/5.0.5
-        ;;
-    qbd*)
-        spack load gcc@14.3.0
-        spack load openmpi@5.0.10
-        export CPATH=$(echo "${CPATH:-}" | tr ':' '\n' | grep -v "intel.*mpi" | tr '\n' ':' | sed 's/:$//')
         ;;
     *)
         echo "ERROR: unknown host $(hostname), cannot load modules" >&2
@@ -57,13 +52,21 @@ executable="$(pwd)/build/mpi/bin/benchmark_collectives_mpi"
 #
 # all_to_all  (mca: alltoall)
 #   1 linear  2 pairwise  3 modified_bruck  4 linear_sync  5 two_proc
+#
+# inclusive_scan  (mca: scan)
+#   1 linear  2 recursive_doubling
+#
+# exclusive_scan  (mca: exscan)
+#   1 linear  2 recursive_doubling
 
-# "<operation> <num_algorithms>" — loops algorithm IDs 0..(n-1)
-pairs=("broadcast 10" "reduce 8" "scatter 4" "gather 4" "all_gather 7" "all_reduce 7" "all_to_all 6")
+# "<operation> <num_algorithms>" — loops algorithm IDs 0..(n-1). Restricted to
+# just algorithm 0 (OpenMPI's own auto-selected/tuned choice) here, not a full
+# per-algorithm sweep.
+pairs=("broadcast 1" "reduce 1" "scatter 1" "gather 1" "all_gather 1" "all_reduce 1" "all_to_all 1" "inclusive_scan 1" "exclusive_scan 1")
 export PMIX_MCA_gds=hash
-partition=workq
-iterations=10
-loop=1
+partition=buran
+iterations=1000
+loop=10
 
 # Parse command-line arguments
 nodes=1  # default; override with --nodes=<n>
@@ -85,11 +88,13 @@ execute_task() {
   # silently ignored by OpenMPI.
   local mca_op
   case "$task_name" in
-    broadcast)  mca_op="bcast" ;;
-    all_gather) mca_op="allgather" ;;
-    all_reduce) mca_op="allreduce" ;;
-    all_to_all) mca_op="alltoall" ;;
-    *)          mca_op="$task_name" ;;
+    broadcast)      mca_op="bcast" ;;
+    all_gather)     mca_op="allgather" ;;
+    all_reduce)     mca_op="allreduce" ;;
+    all_to_all)     mca_op="alltoall" ;;
+    inclusive_scan) mca_op="scan" ;;
+    exclusive_scan) mca_op="exscan" ;;
+    *)              mca_op="$task_name" ;;
   esac
 
   for ((i=0; i<count; i++)); do
@@ -100,10 +105,18 @@ execute_task() {
             echo "Skipping $task_name algorithm $i: two_proc requires exactly 2 ranks"
             continue
         fi
-        for test_size in 1 4 16 64 256 1024 4096 16384; do
+        for test_size in 1 4 16 64 256 1024 4096 16384 65536; do
             for (( j=0; j<loop; j++ )); do
-                srun --mpi=pmix --time=0:10:00 --cpu-bind=none \
-                    --export=ALL,OMPI_MCA_coll_tuned_use_dynamic_rules=1,OMPI_MCA_coll_tuned_${mca_op}_algorithm=$i \
+                # --cpu-bind=core (not none) and mpi_yield_when_idle=0: without
+                # these, ranks waiting on a collective can get OS-migrated or
+                # fall back to sched_yield()-based polling, which only gets
+                # rescheduled at ~1ms OS-tick granularity. At 8+ nodes this
+                # compounds into a sustained multi-millisecond congestion
+                # regime that dominates a long run instead of averaging out
+                # (reproduced/fixed via a per-iteration dump on reduce/16
+                # nodes/size=4: median 4.0ms -> 17us with these flags).
+                srun --mpi=pmix --time=0:10:00 --cpu-bind=core \
+                    --export=ALL,OMPI_MCA_coll_tuned_use_dynamic_rules=1,OMPI_MCA_coll_tuned_${mca_op}_algorithm=$i,OMPI_MCA_mpi_yield_when_idle=0 \
                     -N "$nodes" --ntasks-per-node "$rpn" -c 1 \
                     "$executable" --algorithm="$i" --rpn="$rpn" --operation="$task_name" \
                     --test_size="$test_size" --iterations="$iterations" \

@@ -5,6 +5,30 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ShellCheck (build and sbatch scripts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck --severity=error --shell=bash *.sh *.sbatch
+
+      - name: clang-format (MPI benchmark)
+        run: |
+          sudo apt-get install -y --no-install-recommends clang-format
+          clang-format --dry-run -Werror mpi/mpi_benchmark.cpp
+
+      - name: Compiler warnings as errors (MPI benchmark)
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake libopenmpi-dev openmpi-bin
+          cmake -S mpi -B build/lint -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="-Werror"
+          cmake --build build/lint -j
+
   build-mpi-benchmark:
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +72,7 @@ jobs:
       - name: Smoke test (run each collective on 2 ranks)
         run: |
           bin=build/mpi/bin/benchmark_collectives_mpi
-          for op in broadcast reduce scatter gather; do
+          for op in broadcast reduce scatter gather inclusive_scan exclusive_scan; do
             echo "::group::$op"
             mpirun --oversubscribe -np 2 "$bin" \
               --operation="$op" --test_size=16 --iterations=5 --rpn=2
@@ -61,4 +85,6 @@ jobs:
           test -n "$(find result/mpi -name 'runtimes_reduce_mpi.txt')"
           test -n "$(find result/mpi -name 'runtimes_scatter_mpi.txt')"
           test -n "$(find result/mpi -name 'runtimes_gather_mpi.txt')"
+          test -n "$(find result/mpi -name 'runtimes_inclusive_scan_mpi.txt')"
+          test -n "$(find result/mpi -name 'runtimes_exclusive_scan_mpi.txt')"
           find result/mpi -name 'runtimes_*_mpi.txt' -exec cat {} \;

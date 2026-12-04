@@ -8,12 +8,6 @@ case "$(hostname)" in
         module load gcc/14.2.0
         module load openmpi/5.0.5
         ;;
-    qbd*)
-        spack load gcc@14.3.0
-        #module load hwloc
-        spack load openmpi@5.0.10
-        export CPATH=$(echo "${CPATH:-}" | tr ':' '\n' | grep -v "intel.*mpi" | tr '\n' ':' | sed 's/:$//')
-        ;;
     *)
         echo "ERROR: unknown host $(hostname), cannot load modules" >&2
         exit 1
@@ -26,12 +20,8 @@ export CXX=g++
 
 BUILD_TYPE=Release
 CMAKE_COMMAND=cmake
-#HPX_VERSION=master
-# Based on real upstream STEllAR-GROUP/hpx:master (not this fork's own,
-# unsynced master) -- forward-ports 4 hardening fixes onto the collectives
-# benchmark that's already merged upstream (warmup/full stats/parcelport-path
-# already present there; this fork's own master lacked all of that).
-HPX_VERSION=harden-collective-benchmark-v2
+# HPX release the patches in patches/ apply to.
+HPX_VERSION=v2.0.0
 TCP=ON
 MPI=ON
 LCI=ON
@@ -46,8 +36,7 @@ DIR_BUILD=${ROOT}/build/hpx
 DIR_INSTALL=${DIR_INSTALL:-${DIR_BUILD}/install}
 
 #DOWNLOAD_URL="git@github.com:STEllAR-GROUP/hpx.git"
-#DOWNLOAD_URL="https://github.com/STEllAR-GROUP/hpx.git"
-DOWNLOAD_URL="https://github.com/constracktor/hpx.git"
+DOWNLOAD_URL="https://github.com/STEllAR-GROUP/hpx.git"
 
 # Clone HPX if not present
 if [[ ! -d ${DIR_SRC} ]]; then
@@ -56,6 +45,11 @@ if [[ ! -d ${DIR_SRC} ]]; then
       cd ${DIR_SRC}
       git clone ${DOWNLOAD_URL} .
       git checkout ${HPX_VERSION}
+      # Local fixes to HPX's LCI parcelport/bootstrap that make runs with 500+
+      # localities work (see README.md, "LCI at 500+ localities").
+      for patch in "${ROOT}"/patches/hpx-*.patch; do
+          git apply "${patch}"
+      done
     )
 fi
 # Create build directory if not present
