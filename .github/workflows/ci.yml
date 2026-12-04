@@ -5,6 +5,25 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ShellCheck (build and sbatch scripts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck --severity=error --shell=bash *.sh *.sbatch
+
+      - name: Compiler warnings as errors (MPI benchmark)
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake libopenmpi-dev openmpi-bin
+          cmake -S mpi -B build/lint -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="-Werror"
+          cmake --build build/lint -j
+
   build-mpi-benchmark:
     runs-on: ubuntu-latest
     steps:
