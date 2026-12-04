@@ -26,9 +26,8 @@ export CXX=g++
 
 BUILD_TYPE=Release
 CMAKE_COMMAND=cmake
-# Upstream commit the patches in patches/ apply to (2026-10-21 master). Use
-# `master` instead if the patches have been merged upstream or still apply.
-HPX_VERSION=6456abf559aeaa05b7a1612d8f8dc59c8d6df511
+# HPX release the patches in patches/ apply to.
+HPX_VERSION=v2.0.0
 TCP=ON
 MPI=ON
 LCI=ON

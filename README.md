@@ -19,7 +19,7 @@ is part of upstream HPX and is built from a clone made by `compile_hpx.sh`.
 
 | Path | Purpose |
 | --- | --- |
-| `compile_hpx.sh` | Clone upstream HPX (`STEllAR-GROUP/hpx`, `master`) and build the collectives benchmark target. |
+| `compile_hpx.sh` | Clone upstream HPX (`STEllAR-GROUP/hpx`, release `v2.0.0`) and build the collectives benchmark target. |
 | `compile_mpi.sh` | Build the MPI reference benchmark via CMake. |
 | `mpi/mpi_benchmark.cpp` | MPI reference benchmark source. |
 | `mpi/CMakeLists.txt` | CMake build for the MPI benchmark. |
@@ -61,9 +61,8 @@ MPI benchmark: `./compile_mpi.sh`
 → produces `build/mpi/bin/benchmark_collectives_mpi`
 
 `compile_hpx.sh` only clones into `hpx/` and configures `build/hpx/` if those
-directories don't exist yet. To pick up a newer HPX `master` (or switch an
-existing clone to upstream), update or remove `hpx/` and remove `build/hpx/`
-before rerunning it.
+directories don't exist yet. To switch HPX versions (set `HPX_VERSION` in `compile_hpx.sh`), remove `hpx/`
+and `build/hpx/` before rerunning it.
 
 ## How to run
 
