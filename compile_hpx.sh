@@ -8,12 +8,6 @@ case "$(hostname)" in
         module load gcc/14.2.0
         module load openmpi/5.0.5
         ;;
-    qbd*)
-        spack load gcc@14.3.0
-        #module load hwloc
-        spack load openmpi@5.0.10
-        export CPATH=$(echo "${CPATH:-}" | tr ':' '\n' | grep -v "intel.*mpi" | tr '\n' ':' | sed 's/:$//')
-        ;;
     *)
         echo "ERROR: unknown host $(hostname), cannot load modules" >&2
         exit 1

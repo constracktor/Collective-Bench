@@ -19,8 +19,7 @@ parcelports=("$@")
 [[ ${#parcelports[@]} -eq 0 ]] && parcelports=(mpi tcp lci)
 
 # Select the SLURM partition for this cluster. The scripts' own #SBATCH
-# headers default to "workq" (qbd), which doesn't exist on rostam/medusa/buran
-# -- override it here so submission works without editing the scripts.
+# headers default to "buran" -- override it here for other clusters.
 #
 # rostam1 -> buran (not medusa): every QP-ceiling/PMIx-bootstrap fix in this
 # sweep was diagnosed and verified on buran's specific hardware, and rostam1
@@ -34,9 +33,6 @@ case "$(hostname)" in
         ;;
     buran*)
         partition=buran
-        ;;
-    qbd*)
-        partition=workq
         ;;
     *)
         echo "ERROR: unknown host $(hostname), cannot select SLURM partition" >&2

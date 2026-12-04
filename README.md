@@ -35,7 +35,6 @@ is part of upstream HPX and is built from a clone made by `compile_hpx.sh`.
 ## Requirements
 
 - `gcc/14.2.0` and `openmpi/5.0.5` on rostam/medusa/buran (loaded via `module load`)
-- `gcc@14.3.0` and `openmpi@5.0.10` on qbd (loaded via `spack load`)
 - CMake ≥ 3.16
 - [`cxxopts`](https://github.com/jarro2783/cxxopts) — used by the MPI benchmark.
   Found via `find_package` if installed, otherwise fetched automatically during
@@ -75,7 +74,7 @@ and `build/hpx/` before rerunning it.
 Submits one `hpx_tests.sbatch` job per (parcelport, node count): `mpi` and
 `tcp` at 1, 2, 4, 8, 16 nodes, `lci` at 1, 2, 4, 8 nodes (see the comment in
 `run.sh` for why LCI is capped). The SLURM partition is chosen from the
-hostname (rostam1/buran → `buran`, medusa → `medusa`, qbd → `workq`). `run.sh`
+hostname (rostam1/buran → `buran`, medusa → `medusa`). `run.sh`
 does **not** submit the MPI reference sweep; submit `mpi_tests.sbatch`
 separately (see below). Logs land in `logs/output_<jobid>.log` and
 `logs/error_<jobid>.log`.
@@ -152,8 +151,7 @@ sbatch --nodes=4 --partition=medusa mpi_tests.sbatch --nodes=4
 
 The `--nodes=` flag must be passed both to `sbatch` (for resource allocation)
 and as a script argument (so the benchmark knows the topology). Both scripts'
-`#SBATCH --partition=workq` default only applies to qbd; on medusa pass
-`--partition=medusa`, on rostam1/buran pass `--partition=buran`. `run.sh`
+`#SBATCH --partition=buran` default; on medusa pass `--partition=medusa`. `run.sh`
 handles both the `--nodes=` duplication and the partition selection
 automatically for the HPX jobs.
 

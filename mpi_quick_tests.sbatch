@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=32       # Default: 32 tasks per node
 #SBATCH --cpus-per-task=1           # 1 core per task (fits medusa's 40 and buran's 48 cores/node)
 #SBATCH --time=00:10:00             # Time limit (hh:mm:ss)
-#SBATCH --partition=workq         # Specify partition (override with sbatch --partition=medusa|buran)
+#SBATCH --partition=buran         # Specify partition (override with sbatch --partition=medusa|buran)
 #SBATCH --output=logs/output_%j.log      # Standard output log
 #SBATCH --error=logs/error_%j.log        # Error log file
 set -uo pipefail
@@ -13,11 +13,6 @@ case "$(hostname)" in
     rostam1|medusa*|buran*)
         module load gcc/14.2.0
         module load openmpi/5.0.5
-        ;;
-    qbd*)
-        spack load gcc@14.3.0
-        spack load openmpi@5.0.10
-        export CPATH=$(echo "${CPATH:-}" | tr ':' '\n' | grep -v "intel.*mpi" | tr '\n' ':' | sed 's/:$//')
         ;;
     *)
         echo "ERROR: unknown host $(hostname), cannot load modules" >&2

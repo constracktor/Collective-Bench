@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=32       # Default: 16 tasks per node
 #SBATCH --cpus-per-task=1           # 1 core per task (32 tasks/node fits medusa's 40 and buran's 48 cores/node; 2 fits neither)
 #SBATCH --time=04:00:00             # Time limit (hh:mm:ss); generous vs observed runtimes but short enough for backfill scheduling to actually use idle nodes
-#SBATCH --partition=workq         # Specify partition
+#SBATCH --partition=buran         # Specify partition
 #SBATCH --output=logs/output_%j.log      # Standard output log
 #SBATCH --error=logs/error_%j.log        # Error log file
 set -uo pipefail
@@ -13,11 +13,6 @@ case "$(hostname)" in
     rostam1*|medusa*|buran*)
         module load gcc/14.2.0
         module load openmpi/5.0.5
-        ;;
-    qbd*)
-        spack load gcc@14.3.0
-        spack load openmpi@5.0.10
-        export CPATH=$(echo "${CPATH:-}" | tr ':' '\n' | grep -v "intel.*mpi" | tr '\n' ':' | sed 's/:$//')
         ;;
     *)
         echo "ERROR: unknown host $(hostname), cannot load modules" >&2
@@ -69,7 +64,7 @@ executable="$(pwd)/build/mpi/bin/benchmark_collectives_mpi"
 # per-algorithm sweep.
 pairs=("broadcast 1" "reduce 1" "scatter 1" "gather 1" "all_gather 1" "all_reduce 1" "all_to_all 1" "inclusive_scan 1" "exclusive_scan 1")
 export PMIX_MCA_gds=hash
-partition=workq
+partition=buran
 iterations=1000
 loop=10
 
