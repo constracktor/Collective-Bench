@@ -16,6 +16,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends shellcheck
           shellcheck --severity=error --shell=bash *.sh *.sbatch
 
+      - name: clang-format (MPI benchmark)
+        run: |
+          sudo apt-get install -y --no-install-recommends clang-format
+          clang-format --dry-run -Werror mpi/mpi_benchmark.cpp
+
       - name: Compiler warnings as errors (MPI benchmark)
         run: |
           sudo apt-get install -y --no-install-recommends \
