@@ -35,8 +35,8 @@ DIR_SRC=${ROOT}/hpx
 DIR_BUILD=${ROOT}/build/hpx
 DIR_INSTALL=${DIR_INSTALL:-${DIR_BUILD}/install}
 
-#DOWNLOAD_URL="git@github.com:STEllAR-GROUP/hpx.git"
-DOWNLOAD_URL="https://github.com/STEllAR-GROUP/hpx.git"
+#DOWNLOAD_URL="git@github.com:TheHPXProject/hpx.git"
+DOWNLOAD_URL="https://github.com/TheHPXProject/hpx.git"
 
 # Clone HPX if not present
 if [[ ! -d ${DIR_SRC} ]]; then
