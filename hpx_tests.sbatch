@@ -60,8 +60,7 @@ export LCI_ATTR_ALLOC_DEFAULT_DEVICE=0
 # NAK, senders hit IBV_WC_RETRY_EXC_ERR). LCI clamps this to the HCA maximum.
 export LCI_ATTR_NET_MAX_RECVS=65536
 
-# Per-step time limit by size: 16384/65536 are legitimately slow for
-# all_gather/all_to_all at 256+ ranks (~4 and ~17 min), not hangs.
+# Step time limit; 16384/65536 are slow at 256+ ranks, not hangs.
 step_time_for_size() {
     case "$1" in
         65536) echo "0:20:00" ;;
