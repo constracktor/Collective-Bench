@@ -114,10 +114,7 @@ doesn't support the `MPI_THREAD_MULTIPLE` level HPX requests by default,
 which otherwise silently falls back to a slower transport and can segfault
 under load. Disabling it costs nothing here since every locality only gets
 one HPX worker thread anyway (`-c 1`), so there's no concurrent MPI access to
-serialize. `hpx_tests.sbatch`/`hpx_quick_tests.sbatch` already set this. For
-`lci`, `hpx_tests.sbatch` also sets `--hpx:ini=hpx.parcel.lci.ndevices=1`,
-`LCI_ATTR_ALLOC_DEFAULT_DEVICE=0` and `LCI_ATTR_NET_MAX_RECVS=65536` (needed
-at 256+ ranks; see the comments in the script).
+serialize. `hpx_tests.sbatch`/`hpx_quick_tests.sbatch` already set this.
 
 MPI benchmark:
 
