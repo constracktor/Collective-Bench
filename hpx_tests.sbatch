@@ -27,8 +27,7 @@ sizes=(1 4 16 64 256 1024 4096 16384 65536)
 export PMIX_MCA_gds=hash
 
 # Force UCX's eager path: above the default rendezvous threshold every small
-# all_to_all message triggers its own RDMA registration (29 s/iteration at 256
-# ranks vs 2.1 s at 128; ~7-8x faster with this).
+# all_to_all message triggers its own RDMA registration.
 export UCX_RNDV_THRESH=1048576
 
 parcelport=mpi  # default; override with --parcelport=<tcp|mpi|lci>
