@@ -18,7 +18,7 @@ upstream HPX (release `v2.0.0`); `compile_hpx.sh` clones and builds it.
 | --- | --- |
 | `compile_hpx.sh` | Clone HPX `v2.0.0`, apply `patches/`, build the benchmark. |
 | `compile_mpi.sh` | Build the MPI benchmark (`mpi/`). |
-| `run.sh` | Submit the full HPX sweep (parcelports × node counts). |
+| `run.sh` | Submit all sweeps (HPX parcelports and MPI reference × node counts). |
 | `hpx_tests.sbatch`, `mpi_tests.sbatch` | Full sweeps for HPX and MPI. |
 | `hpx_quick_tests.sbatch`, `mpi_quick_tests.sbatch` | ~1 minute smoke tests on 2 nodes. |
 | `patches/hpx-lci-scale.patch` | HPX fixes that make LCI work at 500+ localities. |
@@ -43,13 +43,14 @@ exist. To change HPX versions, edit `HPX_VERSION` and remove both first.
 ## Run
 
 ```
-./run.sh                                      # HPX sweep: mpi/tcp at 1-16 nodes, lci at 1-8
-sbatch --nodes=4 mpi_tests.sbatch --nodes=4   # MPI reference sweep
+./run.sh                                      # everything: mpi, tcp, lci and ref at 1-16 nodes
+./run.sh lci ref                              # only some targets (mpi, tcp, lci, ref)
+sbatch --nodes=4 mpi_tests.sbatch --nodes=4   # one MPI reference sweep by hand
 ```
 
 `--nodes` must be given to `sbatch` and to the script. The scripts default to
 `--partition=buran`; pass `--partition=medusa` on medusa. `run.sh` picks the
-partition by hostname and does not submit the MPI sweep.
+partition by hostname.
 
 Smoke test (all operations, one size, 2 nodes):
 

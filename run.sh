@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Submit one hpx_tests.sbatch job per (parcelport, node count) for 1, 2, 4, 8
-# and 16 nodes. Does not submit the MPI reference sweep (mpi_tests.sbatch).
-# lci runs at the same node counts as the others thanks to
-# patches/hpx-lci-scale.patch.
-# Usage: ./run.sh [parcelport...]   (default: mpi tcp lci)
+# Submit one job per (benchmark, node count) for 1, 2, 4, 8 and 16 nodes:
+# hpx_tests.sbatch for each HPX parcelport, and mpi_tests.sbatch for the MPI
+# reference ("ref").
+# Usage: ./run.sh [mpi|tcp|lci|ref ...]   (default: all four)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-parcelports=("$@")
-[[ ${#parcelports[@]} -eq 0 ]] && parcelports=(mpi tcp lci)
+targets=("$@")
+[[ ${#targets[@]} -eq 0 ]] && targets=(mpi tcp lci ref)
 
 # Select the SLURM partition by hostname (the sbatch scripts default to buran).
 # rostam1 is only the login node, so it maps to buran.
@@ -28,21 +27,28 @@ case "$(hostname)" in
         ;;
 esac
 
-for parcelport in "${parcelports[@]}"; do
-    case "$parcelport" in
-        mpi|tcp|lci) ;;
-        *) echo "ERROR: unknown parcelport '$parcelport' (expected mpi, tcp or lci)" >&2; exit 1 ;;
+for target in "${targets[@]}"; do
+    case "$target" in
+        mpi|tcp|lci|ref) ;;
+        *) echo "ERROR: unknown target '$target' (expected mpi, tcp, lci or ref)" >&2; exit 1 ;;
     esac
     for nodes in 1 2 4 8 16; do
-        # The 16-node sweeps outlast hpx_tests.sbatch's default 2-day limit.
-        time_limit=()
-        [[ "$nodes" -eq 16 ]] && time_limit=(--time=3-00:00:00)
-        echo "Submitting HPX parcelport=$parcelport nodes=$nodes"
-        sbatch --nodes="$nodes" \
-               --partition="$partition" \
-               --job-name="hpx_${parcelport}_n${nodes}" \
-               ${time_limit[@]+"${time_limit[@]}"} \
-               "${ROOT}/hpx_tests.sbatch" \
-               --parcelport="$parcelport" --nodes="$nodes"
+        echo "Submitting $target nodes=$nodes"
+        if [[ "$target" == "ref" ]]; then
+            sbatch --nodes="$nodes" \
+                   --partition="$partition" \
+                   --job-name="mpi_ref_n${nodes}" \
+                   "${ROOT}/mpi_tests.sbatch" --nodes="$nodes"
+        else
+            # The 16-node HPX sweeps outlast hpx_tests.sbatch's default 2-day limit.
+            time_limit=()
+            [[ "$nodes" -eq 16 ]] && time_limit=(--time=3-00:00:00)
+            sbatch --nodes="$nodes" \
+                   --partition="$partition" \
+                   --job-name="hpx_${target}_n${nodes}" \
+                   ${time_limit[@]+"${time_limit[@]}"} \
+                   "${ROOT}/hpx_tests.sbatch" \
+                   --parcelport="$target" --nodes="$nodes"
+        fi
     done
 done
