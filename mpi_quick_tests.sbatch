@@ -22,11 +22,9 @@ esac
 
 executable="$(pwd)/build/mpi/bin/benchmark_collectives_mpi"
 
-# Quick smoke sweep: every algorithm for every collective, at a single
-# representative problem size, minimal iterations, no repeats -- meant to
-# finish in about a minute on 2 nodes, not to produce statistically
-# meaningful timings. For the full sweep (all problem sizes, 5 repeats) use
-# mpi_tests.sbatch instead. Algorithm IDs: see mpi_tests.sbatch or README.md.
+# Quick smoke sweep: every algorithm of every collective, one size, minimal
+# iterations, ~1 minute on 2 nodes. Not for timings; use mpi_tests.sbatch.
+# Algorithm IDs: see mpi_tests.sbatch.
 pairs=("broadcast 10" "reduce 8" "scatter 4" "gather 4" "all_gather 7" "all_reduce 7" "all_to_all 6" "inclusive_scan 3" "exclusive_scan 3")
 export PMIX_MCA_gds=hash
 iterations=3

@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
-# Submit HPX benchmark jobs at node counts 1, 2, 4, 8, 16 for the mpi, tcp and
-# lci parcelports. hpx_tests.sbatch sweeps every
-# collective except barrier, sizes 1-65536, arities -1, 2 and 8.
-#
-# lci used to be capped at 8 nodes (256 ranks): at ~500 ranks the InfiniBand
-# queue pair resources ran out and LCI's PMIx bootstrap took minutes to hang.
-# Both are fixed inside HPX by patches/hpx-lci-scale.patch (see README.md,
-# "LCI at 500+ localities"), so lci now runs at the same node counts as the
-# other parcelports.
-#
-# Does NOT submit the MPI reference benchmark. Each (parcelport, node count)
-# becomes one sbatch job.
+# Submit one hpx_tests.sbatch job per (parcelport, node count) for 1, 2, 4, 8
+# and 16 nodes. Does not submit the MPI reference sweep (mpi_tests.sbatch).
+# lci runs at the same node counts as the others thanks to
+# patches/hpx-lci-scale.patch.
 # Usage: ./run.sh [parcelport...]   (default: mpi tcp lci)
 set -euo pipefail
 
@@ -18,12 +10,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 parcelports=("$@")
 [[ ${#parcelports[@]} -eq 0 ]] && parcelports=(mpi tcp lci)
 
-# Select the SLURM partition for this cluster. The scripts' own #SBATCH
-# headers default to "buran" -- override it here for other clusters.
-#
-# rostam1 -> buran (not medusa): every QP-ceiling/PMIx-bootstrap fix in this
-# sweep was diagnosed and verified on buran's specific hardware, and rostam1
-# is just the shared login node this is normally launched from.
+# Select the SLURM partition by hostname (the sbatch scripts default to buran).
+# rostam1 is only the login node, so it maps to buran.
 case "$(hostname)" in
     rostam1*)
         partition=buran

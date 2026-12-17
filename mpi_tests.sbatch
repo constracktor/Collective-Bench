@@ -82,10 +82,8 @@ execute_task() {
   local task_name=$1
   local count=$2
 
-  # OpenMPI's tuned component uses its own (un-underscored) names for the
-  # OMPI_MCA_coll_tuned_<op>_algorithm parameter. Map our operation names to
-  # them so the algorithm selection actually takes effect; an unmapped name is
-  # silently ignored by OpenMPI.
+  # Map operation names to OpenMPI's coll/tuned MCA names (unmapped names are
+  # silently ignored).
   local mca_op
   case "$task_name" in
     broadcast)      mca_op="bcast" ;;
@@ -107,14 +105,8 @@ execute_task() {
         fi
         for test_size in 1 4 16 64 256 1024 4096 16384 65536; do
             for (( j=0; j<loop; j++ )); do
-                # --cpu-bind=core (not none) and mpi_yield_when_idle=0: without
-                # these, ranks waiting on a collective can get OS-migrated or
-                # fall back to sched_yield()-based polling, which only gets
-                # rescheduled at ~1ms OS-tick granularity. At 8+ nodes this
-                # compounds into a sustained multi-millisecond congestion
-                # regime that dominates a long run instead of averaging out
-                # (reproduced/fixed via a per-iteration dump on reduce/16
-                # nodes/size=4: median 4.0ms -> 17us with these flags).
+                # cpu-bind=core + yield_when_idle=0: otherwise waiting ranks get
+                # migrated or poll via sched_yield(), causing multi-ms slowdowns at 8+ nodes.
                 srun --mpi=pmix --time=0:10:00 --cpu-bind=core \
                     --export=ALL,OMPI_MCA_coll_tuned_use_dynamic_rules=1,OMPI_MCA_coll_tuned_${mca_op}_algorithm=$i,OMPI_MCA_mpi_yield_when_idle=0 \
                     -N "$nodes" --ntasks-per-node "$rpn" -c 1 \

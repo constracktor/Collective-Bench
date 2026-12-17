@@ -24,10 +24,8 @@ executable="$(pwd)/build/hpx/bin/benchmark_collectives_test"
 pairs=("broadcast" "reduce" "scatter" "gather" "all_gather" "all_reduce" "all_to_all" "barrier" "exclusive_scan" "inclusive_scan")
 export PMIX_MCA_gds=hash
 
-# Quick smoke sweep: every operation across every arity, at a single
-# representative problem size, minimal iterations, no repeats -- meant to
-# finish in about a minute on 2 nodes. For the full sweep (all problem sizes,
-# 5 repeats) use hpx_tests.sbatch instead.
+# Quick smoke sweep: every operation and arity, one size, minimal iterations,
+# ~1 minute on 2 nodes. Not for timings; use hpx_tests.sbatch.
 parcelport=tcp  # default; override with --parcelport=<tcp|mpi|lci>
 nodes=2         # default; override with --nodes=<n>
 for arg in "$@"; do
@@ -41,11 +39,8 @@ echo "Using parcelport: $parcelport, nodes: $nodes"
 iterations=3
 test_sizes=(256)
 
-# The mpi parcelport requests MPI_THREAD_MULTIPLE by default, which this
-# cluster's OpenMPI/UCX can't provide -- it silently falls back to a slower
-# transport and can segfault under load. Disabling it costs nothing here
-# since every locality only gets one HPX worker thread anyway (-c 1 below),
-# so there's no concurrent access to serialize. Harmless no-op for tcp/lci.
+# mpi parcelport: disable MPI_THREAD_MULTIPLE (unsupported here, falls back to a
+# slow transport); no cost with one worker thread per locality.
 
 execute_task() {
   local task_name=$1

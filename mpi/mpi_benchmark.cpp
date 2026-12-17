@@ -1,17 +1,10 @@
 // MPI reference benchmark for collective operations.
 //
-// Times MPI_Bcast, MPI_Reduce, MPI_Scatter, MPI_Gather, MPI_Allgather,
-// MPI_Allreduce, MPI_Alltoall, MPI_Scan, and MPI_Exscan over a configurable
-// message size and iteration count, validates correctness, and appends
-// per-run statistics
-// (mean, variance, stddev, min, max, median) to
-// result/mpi/<collective>/runtimes_<collective>_mpi.txt.
-//
-// All collectives share a single timing/recording harness (CollectiveBench::run);
-// each collective only supplies its buffer setup, the timed MPI call, and a
-// correctness check. Every collective is timed identically: a barrier-aligned
-// start, the collective alone in the timed region, and an MPI_MAX reduction of
-// the elapsed time so the slowest rank's latency is recorded.
+// Times Bcast, Reduce, Scatter, Gather, Allgather, Allreduce, Alltoall, Scan and
+// Exscan, validates the results, and appends per-run statistics (mean, variance,
+// stddev, min, max, median) to
+// result/mpi/<ranks>/<collective>/<algorithm>/runtimes_<collective>_mpi.txt.
+// All collectives share one timing harness (CollectiveBench::run).
 
 #include <mpi.h>
 
@@ -152,14 +145,10 @@ void write_to_file(const std::string& collective, const std::string& module, int
 //   collective()  - the timed MPI call
 //   check(i)      - correctness validation
 //
-// Timing is identical for every collective so the numbers are directly
-// comparable: each iteration starts from a shared MPI_Barrier and times only
-// the collective call (no trailing barrier or reduce inside the timed
-// region). Every rank's per-iteration elapsed times are reduced with
-// MPI_MAX onto root in a single call after all iterations finish, off the
-// measured path. The max captures the slowest rank's latency, i.e. when the
-// operation is actually complete for the whole job — meaningful for both
-// symmetric and asymmetric collectives.
+// Timing is identical for every collective: each iteration starts from an
+// MPI_Barrier and times only the collective call. After all iterations, the
+// per-iteration times are reduced with MPI_MAX onto root, so each recorded
+// time is the slowest rank's latency.
 struct CollectiveBench {
     std::string name;
     std::string module;
@@ -193,10 +182,8 @@ struct CollectiveBench {
             collective();
             const double t_elapsed = MPI_Wtime() - t_before;
 
-            // Elapsed time stays local; reduced once after the loop, off the
-            // measured path (see below) -- avoids a per-iteration blocking
-            // rendezvous that can absorb transient OS/scheduling jitter on
-            // one rank and leak it into a later iteration's timing.
+            // Keep the elapsed time local; reduced once after the loop so one
+            // rank's jitter can't leak into a later iteration.
             result[static_cast<std::size_t>(i)] = t_elapsed;
             check(i);
         }
@@ -211,19 +198,11 @@ struct CollectiveBench {
             }
         }
 
-        // Reduce every iteration's elapsed time with MPI_MAX in one call so
-        // root ends up with the slowest rank's latency per iteration, i.e.
-        // when the operation is actually complete for the whole job --
-        // meaningful for both symmetric and asymmetric collectives. Matches
-        // the fix already applied to the HPX benchmark's flat collectives.
+        // One MPI_MAX reduction: root gets the slowest rank's latency per iteration.
         MPI_Reduce(rank == kRoot ? MPI_IN_PLACE : result.data(), result.data(),
                    static_cast<int>(result.size()), MPI_DOUBLE, MPI_MAX, kRoot, MPI_COMM_WORLD);
 
-        // Untimed cooldown — mirrors warmup, run after the timed iterations
-        // so the last timed iteration isn't itself a straggler (ranks can
-        // start diverging in timing right at the end of a timed run, e.g.
-        // from teardown-adjacent work), matching the fix already applied to
-        // the HPX benchmark.
+        // Untimed cooldown, mirroring warmup, so the last timed iteration isn't a straggler.
         for (int i = 0; i < cooldown; ++i) {
             prepare(i);
             MPI_Barrier(MPI_COMM_WORLD);
@@ -520,10 +499,7 @@ void test_exclusive_scan(const CollectiveBench& cfg) {
             [&](int i) {
                 // Rank 0's recv_data is left undefined by MPI_Exscan; every other
                 // rank r sums the r contributions before it (each equal to i).
-                // Deliberately "rank == 0", not kRoot: kRoot names the root of a
-                // rooted collective, but MPI_Exscan has no root -- rank 0 is
-                // special because of scan order, a different concept that only
-                // happens to share the same value here.
+                // "rank == 0", not kRoot: MPI_Exscan has no root; rank 0 is special by scan order.
                 if (rank == 0) {
                     return;
                 }
