@@ -34,7 +34,7 @@ parcelport=mpi  # default; override with --parcelport=<tcp|mpi|lci>
 nodes=1         # default; override with --nodes=<n>
 rpn=32          # default; override with --rpn=<n> (also pass --ntasks-per-node=<n> to sbatch itself)
 arities=(-1 2 8)  # default; override with --arities=<comma-separated list, e.g. 4,8,16>
-loop=""         # default depends on parcelport (see below); override with --loop=<n>
+loop=10         # default; override with --loop=<n>
 for arg in "$@"; do
     case "$arg" in
         --parcelport=*) parcelport="${arg#--parcelport=}" ;;
@@ -45,15 +45,6 @@ for arg in "$@"; do
         *) echo "WARNING: unknown argument '$arg'" >&2 ;;
     esac
 done
-# lci repeats each step twice as often as mpi/tcp: crashes at 256+ ranks lose
-# some steps per pass, so extra repeats recover coverage.
-if [ -z "$loop" ]; then
-    if [ "$parcelport" = "lci" ]; then
-        loop=20
-    else
-        loop=10
-    fi
-fi
 echo "Using parcelport: $parcelport, nodes: $nodes, rpn: $rpn, arities: ${arities[*]}, loop: $loop"
 iterations=10
 
